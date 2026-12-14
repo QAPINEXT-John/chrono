@@ -45,6 +45,10 @@ h1{margin:0;font-size:clamp(28px,5vw,44px);line-height:1.05;font-weight:700;over
 .dot{width:11px;height:11px;border-radius:50%;background:var(--mute)}
 .pill[data-s=run] .dot{background:var(--pink);animation:beat 1s infinite}
 .pill[data-s=wait] .dot{background:#ffc93c}
+.pill[data-s=pause] .dot{background:#b9a6ff}
+button:disabled{opacity:.45;cursor:default;transform:none}
+.face.paused .hand,.face.paused .sep{animation-play-state:paused}
+.face.paused .sep{opacity:1}
 @keyframes beat{30%{transform:scale(1.5)}60%{transform:scale(1)}}
 </style>
 <header>
@@ -136,6 +140,7 @@ a{color:inherit}
     <input id="at" type="datetime-local" step="1" aria-label="Heure de départ">
     <button type="button" id="nowBtn">Maintenant</button>
     <button type="submit" class="go">Lancer et créer le lien ♡</button>
+    <button type="button" id="pause" disabled>Pause</button>
     <button type="button" id="reset">Remettre à zéro</button>
   </form>
 
@@ -161,6 +166,9 @@ a{color:inherit}
 .viewer header{justify-content:center;text-align:center}
 .viewer .face{margin-top:100px;padding-bottom:40px}
 .viewer.noname header{display:none}
+.viewer.paused header{display:flex!important}
+.viewer.noname h1{display:none}
+.viewer .pill[data-s=pause]{display:inline-flex!important}
 .viewer .b{font-size:clamp(46px,15vw,210px)}
 @media(max-width:520px){.clock{gap:4px}.sep{font-size:32px}.b{font-size:15vw}}
 </style>
@@ -187,21 +195,23 @@ $('deco').innerHTML=deco.map(([x,y,p,c,s],i)=>`<svg viewBox="0 0 24 24" width="$
 // Lien : ?depart=<ISO UTC>&nom=<texte>
 const params=new URLSearchParams(location.search);
 const viewer=params.has('depart');
-let st={label:'Chrono',startAt:0,show:false};
+let st={label:'Chrono',startAt:0,show:false,pauseAt:0};
 
 if(viewer){
   const t=Date.parse(params.get('depart'));
   const nom=(params.get('nom')||'').trim().slice(0,60);
-  st={label:nom||'Chrono',startAt:isFinite(t)?t:0,show:!!nom};
+  const pz=Date.parse(params.get('pause')||'');
+  st={label:nom||'Chrono',startAt:isFinite(t)?t:0,show:!!nom,pauseAt:isFinite(pz)&&isFinite(t)&&pz>=t?pz:0};
   document.body.classList.add('viewer');
   if(!nom)document.body.classList.add('noname');
 }else{
-  try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s.startAt==='number')st={label:String(s.label||'Chrono').slice(0,60),startAt:s.startAt,show:!!s.show}}catch(e){}
+  try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&typeof s.startAt==='number')st={label:String(s.label||'Chrono').slice(0,60),startAt:s.startAt,show:!!s.show,pauseAt:typeof s.pauseAt==='number'?s.pauseAt:0}}catch(e){}
 }
 
 function shareUrl(){
   const u=new URL(location.href.split('?')[0].split('#')[0]);
   u.searchParams.set('depart',new Date(st.startAt).toISOString().replace(/\.\d{3}Z$/,'Z'));
+  if(st.pauseAt)u.searchParams.set('pause',new Date(st.pauseAt).toISOString().replace(/\.\d{3}Z$/,'Z'));
   if(st.show&&st.label&&st.label!=='Chrono')u.searchParams.set('nom',st.label);
   return u.toString();
 }
@@ -222,20 +232,23 @@ function renderShare(){
 }
 
 function render(){
-  const e=st.startAt?Date.now()-st.startAt:0,wait=e<0;
+  const e=st.startAt?(st.pauseAt||Date.now())-st.startAt:0,wait=e<0&&!st.pauseAt;
   const [h,m,s]=parts(wait?-e+999:e);
   $('label').textContent=st.label;
   $('hh').textContent=(wait?'-':'')+h;$('mm').textContent=p2(m);$('ss').textContent=p2(s);
   $('face').classList.toggle('wait',wait);
   $('fill').style.width=(wait?0:(Math.max(0,e)%3600000)/36000)+'%';
-  const k=!st.startAt?'idle':wait?'wait':'run';
+  const k=!st.startAt?'idle':st.pauseAt?'pause':wait?'wait':'run';
+  $('face').classList.toggle('paused',k==='pause');
+  document.body.classList.toggle('paused',k==='pause');
+  if(!viewer){$('pause').disabled=k==='idle'||k==='wait';$('pause').textContent=k==='pause'?'Reprendre':'Pause'}
   $('pill').dataset.s=k;
-  $('status').textContent={idle:'Pas démarré',wait:'Démarre bientôt',run:'En cours'}[k];
+  $('status').textContent={idle:'Pas démarré',wait:'Démarre bientôt',run:'En cours',pause:'En pause'}[k];
   $('start').textContent=st.startAt?(sameDay(st.startAt)?hms(st.startAt):new Date(st.startAt).toLocaleDateString('fr-FR',{day:'numeric',month:'short'})+' · '+hms(st.startAt)):'—';
   $('hours').textContent=(Math.max(0,e)/3600000).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' h';
   $('now').textContent=new Date().toLocaleTimeString('fr-FR');
   const tl=viewer&&!st.show?'Chrono':st.label;
-  document.title=(k==='run'?fmt(e)+(viewer&&!st.show?'':' · '+tl):tl);
+  document.title=(k==='run'||k==='pause'?(k==='pause'?'Pause · ':'')+fmt(e)+(viewer&&!st.show?'':' · '+tl):tl);
 }
 setInterval(render,250);
 
@@ -252,14 +265,20 @@ if(!viewer){
     ev.preventDefault();
     const t=new Date($('at').value).getTime();
     if(!isFinite(t)){say('Oups, l’heure de départ n’est pas valide.');return}
-    st={label:$('name').value.trim().slice(0,60)||'Chrono',startAt:t,show:$('show').checked};
+    st={label:$('name').value.trim().slice(0,60)||'Chrono',startAt:t,show:$('show').checked,pauseAt:0};
     store();render();renderShare();
     say('C’est parti ! Envoie le lien. Si tu changes l’heure ou le nom, renvoie le nouveau lien.');
   };
   $('reset').onclick=()=>{
-    st={...st,startAt:0};store();render();renderShare();
+    st={...st,startAt:0,pauseAt:0};store();render();renderShare();
     $('at').value=localInput(Date.now());
     say('Remis à zéro. Les anciens liens continuent de compter depuis leur heure de départ.');
+  };
+  $('pause').onclick=()=>{
+    const now=Date.now();
+    if(st.pauseAt){st.startAt+=now-st.pauseAt;st.pauseAt=0;say('C\u2019est reparti ! Renvoie le nouveau lien pour que les autres voient la reprise.')}
+    else if(st.startAt&&now>=st.startAt){st.pauseAt=now;say('En pause chez toi. Les liens déjà envoyés continuent de compter : renvoie le nouveau lien pour que les autres voient la pause.')}
+    store();render();renderShare();
   };
   $('copy').onclick=async()=>{
     const url=shareUrl();
