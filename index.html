@@ -293,7 +293,12 @@ if(!viewer){
   $('copy').onclick=async()=>{
     const url=shareUrl();
     let ok=false;
-    try{await navigator.clipboard.writeText(url);ok=true}catch(e){}
+    try{
+      const html='<a href="'+url.replace(/&/g,'&amp;').replace(/"/g,'&quot;')+'">Chrono</a>';
+      await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([url],{type:'text/plain'})})]);
+      ok=true;
+    }catch(e){}
+    if(!ok){try{await navigator.clipboard.writeText(url);ok=true}catch(e){}}
     if(!ok){
       const ta=document.createElement('textarea');
       ta.value=url;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;left:-9999px;top:0';
@@ -302,7 +307,7 @@ if(!viewer){
       ta.remove();
     }
     $('copy').textContent=ok?'Copié ♡':'Copier le lien';
-    say(ok?'Lien copié dans le presse-papier, tu peux le coller direct.':'Copie impossible ici : fais un clic droit sur « Chrono » puis « Copier l\u2019adresse du lien ».');
+    say(ok?'Lien « Chrono » copié : colle-le où tu veux.':'Copie impossible ici : fais un clic droit sur « Chrono » puis « Copier l\u2019adresse du lien ».');
     if(ok)setTimeout(()=>{$('copy').textContent='Copier le lien'},2000);
   };
   if(navigator.share){
