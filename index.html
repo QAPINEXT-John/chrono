@@ -292,16 +292,18 @@ if(!viewer){
   };
   $('copy').onclick=async()=>{
     const url=shareUrl();
-    try{
-      if(window.ClipboardItem){
-        const html=`<a href="${url.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}">Chrono</a>`;
-        await navigator.clipboard.write([new ClipboardItem({'text/html':new Blob([html],{type:'text/html'}),'text/plain':new Blob([url],{type:'text/plain'})})]);
-      }else await navigator.clipboard.writeText(url);
-      say('Lien copié ♡ Dans Gmail, Word ou Teams il s\u2019affiche « Chrono ».');
-    }catch(e){
-      try{await navigator.clipboard.writeText(url);say('Lien copié ♡')}
-      catch(e2){say('Fais un clic droit sur « Chrono » puis « Copier l\u2019adresse du lien ».')}
+    let ok=false;
+    try{await navigator.clipboard.writeText(url);ok=true}catch(e){}
+    if(!ok){
+      const ta=document.createElement('textarea');
+      ta.value=url;ta.setAttribute('readonly','');ta.style.cssText='position:fixed;left:-9999px;top:0';
+      document.body.appendChild(ta);ta.select();
+      try{ok=document.execCommand('copy')}catch(e){}
+      ta.remove();
     }
+    $('copy').textContent=ok?'Copié ♡':'Copier le lien';
+    say(ok?'Lien copié dans le presse-papier, tu peux le coller direct.':'Copie impossible ici : fais un clic droit sur « Chrono » puis « Copier l\u2019adresse du lien ».');
+    if(ok)setTimeout(()=>{$('copy').textContent='Copier le lien'},2000);
   };
   if(navigator.share){
     $('native').hidden=false;
